@@ -76,9 +76,24 @@ const extendWithMath = (func) => {
 
   return func;
 };
+// "expr"  -> monochrome (truthy = on)
+// "r;g;b" -> RGB, each channel 0..255 (true = 255, false/NaN = 0, clamped); missing channels = 0
 const evaled = (f) => {
-  return eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${extendWithMath(f)}`);
+  const parts = extendWithMath(f)
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  const rgb = parts.length > 1;
+  const body = rgb ? `[${parts.join(",")}]` : parts[0];
+  return {
+    fn: eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${body}`),
+    rgb,
+  };
 };
+
+const channel = (v) =>
+  v === true ? 255 : v > 0 ? (v < 255 ? v | 0 : 255) : 0;
 
 const parseParams = (p) =>
   Object.fromEntries(p.map((v, i) => [`p${i + 1}`, v]));
@@ -93,7 +108,7 @@ const imageData = ({ formula, params }) => {
     throw "Missing params";
   }
 
-  let f = evaled(formula);
+  let { fn: f, rgb } = evaled(formula);
   let p = parseParams(params);
 
   let a = { t: 0, ...p }; // animated formulas render their first frame
@@ -103,10 +118,14 @@ const imageData = ({ formula, params }) => {
     for (a.y = -size / 2; a.y < size / 2; a.y++) {
       pixel = f(a);
       pos = ((a.y + size / 2) * size + a.x + size / 2) * 4;
-      buffer[pos] = pixel ? "0xef" : "0x11";
-      buffer[pos + 1] = pixel ? "0xef" : "0x11";
-      buffer[pos + 2] = pixel ? "0xef" : "0x11";
-      buffer[pos + 3] = pixel ? "0xFF" : "0xFF";
+      if (rgb) {
+        buffer[pos] = channel(pixel[0]);
+        buffer[pos + 1] = channel(pixel[1]);
+        buffer[pos + 2] = channel(pixel[2]);
+      } else {
+        buffer[pos] = buffer[pos + 1] = buffer[pos + 2] = pixel ? 0xef : 0x11;
+      }
+      buffer[pos + 3] = 0xff;
     }
   }
 

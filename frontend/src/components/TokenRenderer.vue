@@ -36,9 +36,17 @@ const FRAMES_PER_SECOND = 60
 let t: number = 0
 let startTime: number | null = null
 
-const evaled = (f: string) => {
-  return eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${f}`)
+// "expr"       -> monochrome: truthy pixels get the fill color (original behavior)
+// "r;g;b"      -> RGB: each channel 0..255 (true = 255, false/NaN = 0, clamped); missing channels = 0
+const evaled = (f: string): { fn: Function, rgb: boolean } => {
+  const parts = f.split(';').map(s => s.trim()).filter(Boolean).slice(0, 3)
+  const rgb = parts.length > 1
+  const body = rgb ? `[${parts.join(',')}]` : parts[0]
+  return { fn: eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${body}`), rgb }
 }
+
+// channel value -> byte; NaN/negative/false -> 0, true -> 255
+const channel = (v: any): number => v === true ? 255 : v > 0 ? (v < 255 ? v | 0 : 255) : 0
 
 const parseParams = (p: number[]): Params => Object.fromEntries(p.map((v, i) => [`p${i+1}`, v]))
 
@@ -59,7 +67,7 @@ let pixels: Uint32Array
 let onColor = 0
 
 // Writes all pixels into one buffer and blits once, instead of size² fillRect calls
-const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any) => {
+const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any, rgb: boolean) => {
   const half = size / 2
   pixels.fill(0)
   for (let y = 0; y < size; y++) {
@@ -67,7 +75,13 @@ const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any) 
     const row = y * size
     for (let x = 0; x < size; x++) {
       a.x = x - half
-      if (f(a)) pixels[row + x] = onColor
+      if (rgb) {
+        const c = f(a)
+        // little-endian ABGR word = RGBA bytes
+        pixels[row + x] = ((255 << 24) | (channel(c[2]) << 16) | (channel(c[1]) << 8) | channel(c[0])) >>> 0
+      } else if (f(a)) {
+        pixels[row + x] = onColor
+      }
     }
   }
   ctx.putImageData(image!, 0, 0)
@@ -80,7 +94,7 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
   cancelAnimationFrame(animationFrameRequest)
 
   try {
-    let f = evaled(formula)
+    let { fn: f, rgb } = evaled(formula)
     let p: Params = parseParams(params)
 
     let a = { t, ...p }
@@ -89,12 +103,12 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
         // the clock keeps running across formula/param edits
         if (startTime === null) startTime = timestamp
         t = (timestamp - startTime) / 1000 * FRAMES_PER_SECOND
-        fill(ctx, size, f, { t, ...p })
+        fill(ctx, size, f, { t, ...p }, rgb)
         animationFrameRequest = window.requestAnimationFrame(animate)
       }
       animationFrameRequest = window.requestAnimationFrame(animate)
     } else {
-      fill(ctx, size, f, a)
+      fill(ctx, size, f, a, rgb)
     }
   } catch(e) {
     // propagate formula error up
