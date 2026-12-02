@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "description": "Token Metadata API",
   "scripts": {
-    "build": "netlify-lambda build src",
+    "build": "netlify build src",
     "start": "netlify dev",
     "test": "echo \"Error: no test specified\" && exit 1",
     "format": "prettier --write '**/*.{js,css,json,md}'"
@@ -13,12 +13,10 @@
   "author": "binaries-eth <3f8d263529249296@protonmail.com>",
   "license": "MIT",
   "devDependencies": {
+    "@netlify/functions": "^6.1.2",
     "ethers": "^5.5.1",
+    "netlify-cli": "^27.22.0",
     "nodemon": "^2.0.14",
-    "pako": "^2.0.4",
-    "@netlify/functions": "^0.8.0",
-    "netlify-lambda": "^2.0.15"
-  },
-  "dependencies": {
+    "pako": "^3.0.3"
   }
 }
