@@ -12,12 +12,13 @@
     "vue": "^3.2.16"
   },
   "devDependencies": {
+    "@ibm/plex": "^6.0.0",
+    "@types/node": "16.11.68",
     "@vitejs/plugin-vue": "^1.9.3",
     "autoprefixer": "^10.3.7",
     "postcss": "^8.3.9",
     "typescript": "^4.4.3",
     "vite": "^2.6.4",
-    "vue-tsc": "^0.3.0",
-    "@ibm/plex": "^6.0.0"
+    "vue-tsc": "^0.3.0"
   }
 }

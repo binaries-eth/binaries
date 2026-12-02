@@ -151,6 +151,21 @@ const fetchListing = async (): Promise<void> => {
 const mint = async (formula: string, params: number[] = [], totalSupply: Ref): Promise<number> => {
   const contract = new ethers.Contract(contractAddress, contractAbi, toRaw(state.signer))
   const value = await contract.mintPrice(totalSupply.value + 1)
+  // Estimate gas check
+  // const contractInterface = new ethers.utils.Interface(contractAbi)
+  // const functionData = contractInterface.encodeFunctionData('mint', [formula, params])
+  // const signer = toRaw(state.signer)
+  // const gas = await signer?.estimateGas({
+  //   to: contractAddress,
+  //   data: functionData,
+  //   value
+  // })
+  // console.log(functionData, gas)
+  // const mintReceipt = await (await signer!.sendTransaction({
+  //   to: contractAddress,
+  //   data: functionData,
+  //   value
+  // }).catch(handleVMException)).wait().catch(handleVMException)
   const mintReceipt = await (await contract.mint(formula, params, { value }).catch(handleVMException)).wait().catch(handleVMException)
   const tokenId = BigNumber.from(mintReceipt.logs[0].topics[3]).toNumber()
   handleMintedToken(tokenId)

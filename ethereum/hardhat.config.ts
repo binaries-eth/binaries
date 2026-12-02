@@ -46,6 +46,11 @@ const networks = {
     chainId: 42,
     accounts: [`0x${DEPLOYER_PRIVATE_KEY}`],
   },
+  rinkeby: {
+    url: `https://rinkeby.infura.io/v3/${INFURA_PROJECT_ID}`,
+    chainId: 4,
+    accounts: [`0x${DEPLOYER_PRIVATE_KEY}`],
+  },
 }
 
 const etherscan = {

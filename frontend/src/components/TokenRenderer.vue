@@ -3,6 +3,7 @@ import { computed, ref, watchEffect, onMounted, onUnmounted } from 'vue'
 import { extendWithMath } from '../lib/inputSanitation'
 
 interface Params {
+  t?: number;
   x?: number;
   y?: number;
   p1?: number;
@@ -28,25 +29,46 @@ const formula = computed(() => extendWithMath(props.formula))
 const params = computed(() => props.params)
 const { size } = props
 const canvas = ref(null)
+let animationFrameRequest: number
+let t: number = 0
+// let forward: boolean = true
 
 const evaled = (f: string) => {
-  return eval(`({x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${f}`)
+  return eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${f}`)
 }
 
 const parseParams = (p: number[]): Params => Object.fromEntries(p.map((v, i) => [`p${i+1}`, v]))
 
+const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any) => {
+  ctx.clearRect(0, 0, size, size)
+
+  for (a.x = -size/2; a.x < size/2; a.x++) {
+    for (a.y = -size/2; a.y < size/2; a.y++) {
+      f(a) && ctx.fillRect(a.x + size/2, a.y + size/2, 1, 1)
+    }
+  }
+}
+
 const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, params: number[]) => {
+  cancelAnimationFrame(animationFrameRequest)
+
   try {
     let f = evaled(formula)
     let p: Params = parseParams(params)
 
-    ctx.clearRect(0, 0, size, size)
-
-    let a = {...p}
-    for (a.x = -size/2; a.x < size/2; a.x++) {
-      for (a.y = -size/2; a.y < size/2; a.y++) {
-        f(a) && ctx.fillRect(a.x + size/2, a.y + size/2, 1, 1)
+    let a = { t, ...p }
+      console.log(formula)
+    if (formula.indexOf('t') > -1) {
+      const animate = (timestamp: DOMHighResTimeStamp): void => {
+        fill(ctx, size, f, { t, ...p })
+        // if (t > 255) { forward = false }
+        // if (t < 1) { forward = true }
+        t > 255 ? t = 0 : t += 1
+        animationFrameRequest = window.requestAnimationFrame(animate)
       }
+      animationFrameRequest = window.requestAnimationFrame(animate)
+    } else {
+      fill(ctx, size, f, a)
     }
   } catch(e) {
     // propagate formula error up

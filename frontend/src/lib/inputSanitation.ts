@@ -2,7 +2,7 @@
 
 const mathMethods: string[] = Object.getOwnPropertyNames(Math)//.filter((item: string) => typeof (Math[item as keyof (Math)]) === 'function')
 const paramStrings: string[] = Array.apply(null, Array(5)).map((_, i: number): string => `p${i + 1}`)
-const stringWhitelist = ['x', 'y', ...paramStrings, ...mathMethods]
+const stringWhitelist = ['t', 'x', 'y', ...paramStrings, ...mathMethods]
 
 const uniqueOnly = (value: string, index: number, self: string[]) => self.indexOf(value) === index
 
