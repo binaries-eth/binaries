@@ -39,15 +39,39 @@ const evaled = (f: string) => {
 
 const parseParams = (p: number[]): Params => Object.fromEntries(p.map((v, i) => [`p${i+1}`, v]))
 
-const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any) => {
-  ctx.clearRect(0, 0, size, size)
+// Resolve any CSS color to RGBA bytes once, so pixels can be written directly
+const toRGBA = (ctx: CanvasRenderingContext2D, color: string): [number, number, number, number] => {
+  ctx.save()
+  ctx.clearRect(0, 0, 1, 1)
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+  ctx.clearRect(0, 0, 1, 1)
+  ctx.restore()
+  return [r, g, b, a]
+}
 
-  for (a.x = -size/2; a.x < size/2; a.x++) {
-    for (a.y = -size/2; a.y < size/2; a.y++) {
-      f(a) && ctx.fillRect(a.x + size/2, a.y + size/2, 1, 1)
+let image: ImageData | null = null
+let pixels: Uint32Array
+let onColor = 0
+
+// Writes all pixels into one buffer and blits once, instead of size² fillRect calls
+const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any) => {
+  const half = size / 2
+  pixels.fill(0)
+  for (let y = 0; y < size; y++) {
+    a.y = y - half
+    const row = y * size
+    for (let x = 0; x < size; x++) {
+      a.x = x - half
+      if (f(a)) pixels[row + x] = onColor
     }
   }
+  ctx.putImageData(image!, 0, 0)
 }
+
+// `t` as a standalone identifier, not the "t" in Math.sqrt / Math.atan etc.
+const usesTime = (formula: string) => /(^|[^A-Za-z0-9_.])t(?![A-Za-z0-9_])/.test(formula)
 
 const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, params: number[]) => {
   cancelAnimationFrame(animationFrameRequest)
@@ -57,8 +81,7 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
     let p: Params = parseParams(params)
 
     let a = { t, ...p }
-      console.log(formula)
-    if (formula.indexOf('t') > -1) {
+    if (usesTime(formula)) {
       const animate = (timestamp: DOMHighResTimeStamp): void => {
         fill(ctx, size, f, { t, ...p })
         // if (t > 255) { forward = false }
@@ -81,13 +104,18 @@ let stopWatching: any
 onMounted(() => {
   const c = canvas.value as unknown as HTMLCanvasElement
   const ctx = c.getContext('2d') as CanvasRenderingContext2D
-  ctx.fillStyle = props.fillStyle || '#efefef'
+  const [r, g, b, al] = toRGBA(ctx, props.fillStyle || '#efefef')
+  image = ctx.createImageData(size, size)
+  pixels = new Uint32Array(image.data.buffer)
+  // ImageData is little-endian RGBA on all mainstream platforms
+  onColor = ((al << 24) | (b << 16) | (g << 8) | r) >>> 0
 
   stopWatching = watchEffect(() => draw(ctx, size, formula.value, params.value))
 })
 
 onUnmounted(() => {
   stopWatching()
+  cancelAnimationFrame(animationFrameRequest)
 })
 </script>
 
