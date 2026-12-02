@@ -30,8 +30,11 @@ const params = computed(() => props.params)
 const { size } = props
 const canvas = ref(null)
 let animationFrameRequest: number
+// t = elapsed time in 60fps-frame units (unbounded, frame-rate independent).
+// Seamless loops are expressed in the formula, e.g. sin(... + t*PI/128) loops every 256 frames.
+const FRAMES_PER_SECOND = 60
 let t: number = 0
-// let forward: boolean = true
+let startTime: number | null = null
 
 const evaled = (f: string) => {
   return eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${f}`)
@@ -83,10 +86,10 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
     let a = { t, ...p }
     if (usesTime(formula)) {
       const animate = (timestamp: DOMHighResTimeStamp): void => {
+        // the clock keeps running across formula/param edits
+        if (startTime === null) startTime = timestamp
+        t = (timestamp - startTime) / 1000 * FRAMES_PER_SECOND
         fill(ctx, size, f, { t, ...p })
-        // if (t > 255) { forward = false }
-        // if (t < 1) { forward = true }
-        t > 255 ? t = 0 : t += 1
         animationFrameRequest = window.requestAnimationFrame(animate)
       }
       animationFrameRequest = window.requestAnimationFrame(animate)
