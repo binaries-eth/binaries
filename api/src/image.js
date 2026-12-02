@@ -77,7 +77,7 @@ const extendWithMath = (func) => {
   return func;
 };
 const evaled = (f) => {
-  return eval(`({x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${extendWithMath(f)}`);
+  return eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${extendWithMath(f)}`);
 };
 
 const parseParams = (p) =>
@@ -96,7 +96,7 @@ const imageData = ({ formula, params }) => {
   let f = evaled(formula);
   let p = parseParams(params);
 
-  let a = { ...p };
+  let a = { t: 0, ...p }; // animated formulas render their first frame
   let buffer = new Uint8ClampedArray(4 * size * size);
   let pixel, pos;
   for (a.x = -size / 2; a.x < size / 2; a.x++) {
