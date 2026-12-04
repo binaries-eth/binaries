@@ -2,21 +2,6 @@
 import { computed, ref, watchEffect, onMounted, onUnmounted } from 'vue'
 import { extendWithMath } from '../lib/inputSanitation'
 
-interface Params {
-  t?: number;
-  x?: number;
-  y?: number;
-  p1?: number;
-  p2?: number;
-  p3?: number;
-  p4?: number;
-  p5?: number;
-  p6?: number;
-  p7?: number;
-  p8?: number;
-  p9?: number;
-}
-
 const props = defineProps<{
   formula: string
   params: number[]
@@ -36,19 +21,26 @@ const FRAMES_PER_SECOND = 60
 let t: number = 0
 let startTime: number | null = null
 
-// "expr"       -> monochrome: truthy pixels get the fill color (original behavior)
-// "r;g;b"      -> RGB: each channel 0..255 (true = 255, false/NaN = 0, clamped); missing channels = 0
-const evaled = (f: string): { fn: Function, rgb: boolean } => {
-  const parts = f.split(';').map(s => s.trim()).filter(Boolean).slice(0, 3)
-  const rgb = parts.length > 1
-  const body = rgb ? `[${parts.join(',')}]` : parts[0]
-  return { fn: eval(`({t,x,y,p1,p2,p3,p4,p5,p6,p7,p8,p9}) => ${body}`), rgb }
-}
-
 // channel value -> byte; NaN/negative/false -> 0, true -> 255
 const channel = (v: any): number => v === true ? 255 : v > 0 ? (v < 255 ? v | 0 : 255) : 0
 
-const parseParams = (p: number[]): Params => Object.fromEntries(p.map((v, i) => [`p${i+1}`, v]))
+type Renderer = (pixels: Uint32Array, ch: typeof channel, on: number, t: number, ...p: (number | undefined)[]) => void
+
+// Compiles the formula together with the whole pixel loop into one function, so the JIT
+// optimizes them as a unit: no per-pixel call, no argument object, no per-pixel array for RGB.
+// "expr"  -> monochrome: truthy pixels get the fill color (original behavior)
+// "r;g;b" -> RGB: each channel 0..255 (true = 255, false/NaN = 0, clamped); missing channels = 0
+const compile = (f: string, size: number): Renderer => {
+  const parts = f.split(';').map(s => s.trim()).filter(Boolean).slice(0, 3)
+  const half = size / 2
+  const body = parts.length > 1
+    // little-endian ABGR word = RGBA bytes; channels evaluated in r, g, b order
+    ? `const r=(${parts[0]}),g=(${parts[1]}),b=(${parts[2] ?? 0});` +
+      `px[i++]=((255<<24)|(ch(b)<<16)|(ch(g)<<8)|ch(r))>>>0;`
+    : `px[i++]=(${parts[0]})?on:0;`
+  return new Function('px', 'ch', 'on', 't', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9',
+    `let i=0;for(let y=${-half};y<${half};y++)for(let x=${-half};x<${half};x++){${body}}`) as Renderer
+}
 
 // Resolve any CSS color to RGBA bytes once, so pixels can be written directly
 const toRGBA = (ctx: CanvasRenderingContext2D, color: string): [number, number, number, number] => {
@@ -66,24 +58,9 @@ let image: ImageData | null = null
 let pixels: Uint32Array
 let onColor = 0
 
-// Writes all pixels into one buffer and blits once, instead of size² fillRect calls
-const fill = (ctx: CanvasRenderingContext2D, size: number, f: Function, a: any, rgb: boolean) => {
-  const half = size / 2
-  pixels.fill(0)
-  for (let y = 0; y < size; y++) {
-    a.y = y - half
-    const row = y * size
-    for (let x = 0; x < size; x++) {
-      a.x = x - half
-      if (rgb) {
-        const c = f(a)
-        // little-endian ABGR word = RGBA bytes
-        pixels[row + x] = ((255 << 24) | (channel(c[2]) << 16) | (channel(c[1]) << 8) | channel(c[0])) >>> 0
-      } else if (f(a)) {
-        pixels[row + x] = onColor
-      }
-    }
-  }
+// Renders all pixels into one buffer and blits once
+const fill = (ctx: CanvasRenderingContext2D, render: Renderer, t: number, params: number[]) => {
+  render(pixels, channel, onColor, t, ...params.slice(0, 9))
   ctx.putImageData(image!, 0, 0)
 }
 
@@ -94,21 +71,19 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
   cancelAnimationFrame(animationFrameRequest)
 
   try {
-    let { fn: f, rgb } = evaled(formula)
-    let p: Params = parseParams(params)
+    const render = compile(formula, size)
 
-    let a = { t, ...p }
     if (usesTime(formula)) {
       const animate = (timestamp: DOMHighResTimeStamp): void => {
         // the clock keeps running across formula/param edits
         if (startTime === null) startTime = timestamp
         t = (timestamp - startTime) / 1000 * FRAMES_PER_SECOND
-        fill(ctx, size, f, { t, ...p }, rgb)
+        fill(ctx, render, t, params)
         animationFrameRequest = window.requestAnimationFrame(animate)
       }
       animationFrameRequest = window.requestAnimationFrame(animate)
     } else {
-      fill(ctx, size, f, a, rgb)
+      fill(ctx, render, t, params)
     }
   } catch(e) {
     // propagate formula error up
