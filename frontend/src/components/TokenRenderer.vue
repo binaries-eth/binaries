@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect, onMounted, onUnmounted } from 'vue'
 import { extendWithMath } from '../lib/inputSanitation'
+import { channel, compileCPU, CPURenderer } from '../lib/cpuRenderer'
+import { compileGL } from '../lib/glRenderer'
 
 const props = defineProps<{
   formula: string
@@ -21,27 +23,6 @@ const FRAMES_PER_SECOND = 60
 let t: number = 0
 let startTime: number | null = null
 
-// channel value -> byte; NaN/negative/false -> 0, true -> 255
-const channel = (v: any): number => v === true ? 255 : v > 0 ? (v < 255 ? v | 0 : 255) : 0
-
-type Renderer = (pixels: Uint32Array, ch: typeof channel, on: number, t: number, ...p: (number | undefined)[]) => void
-
-// Compiles the formula together with the whole pixel loop into one function, so the JIT
-// optimizes them as a unit: no per-pixel call, no argument object, no per-pixel array for RGB.
-// "expr"  -> monochrome: truthy pixels get the fill color (original behavior)
-// "r;g;b" -> RGB: each channel 0..255 (true = 255, false/NaN = 0, clamped); missing channels = 0
-const compile = (f: string, size: number): Renderer => {
-  const parts = f.split(';').map(s => s.trim()).filter(Boolean).slice(0, 3)
-  const half = size / 2
-  const body = parts.length > 1
-    // little-endian ABGR word = RGBA bytes; channels evaluated in r, g, b order
-    ? `const r=(${parts[0]}),g=(${parts[1]}),b=(${parts[2] ?? 0});` +
-      `px[i++]=((255<<24)|(ch(b)<<16)|(ch(g)<<8)|ch(r))>>>0;`
-    : `px[i++]=(${parts[0]})?on:0;`
-  return new Function('px', 'ch', 'on', 't', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9',
-    `let i=0;for(let y=${-half};y<${half};y++)for(let x=${-half};x<${half};x++){${body}}`) as Renderer
-}
-
 // Resolve any CSS color to RGBA bytes once, so pixels can be written directly
 const toRGBA = (ctx: CanvasRenderingContext2D, color: string): [number, number, number, number] => {
   ctx.save()
@@ -57,9 +38,13 @@ const toRGBA = (ctx: CanvasRenderingContext2D, color: string): [number, number, 
 let image: ImageData | null = null
 let pixels: Uint32Array
 let onColor = 0
+let onRGBA: [number, number, number, number] = [0, 0, 0, 0]
+
+// GPU by default; ?renderer=cpu forces the reference renderer
+const preferGPU = new URLSearchParams(window.location.search).get('renderer') !== 'cpu'
 
 // Renders all pixels into one buffer and blits once
-const fill = (ctx: CanvasRenderingContext2D, render: Renderer, t: number, params: number[]) => {
+const fill = (ctx: CanvasRenderingContext2D, render: CPURenderer, t: number, params: number[]) => {
   render(pixels, channel, onColor, t, ...params.slice(0, 9))
   ctx.putImageData(image!, 0, 0)
 }
@@ -71,19 +56,21 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
   cancelAnimationFrame(animationFrameRequest)
 
   try {
-    const render = compile(formula, size)
+    const gpu = preferGPU ? compileGL(formula, size) : null
+    const cpu = gpu ? null : compileCPU(formula, size)
+    const frame = (t: number) => gpu ? gpu(ctx, t, params, onRGBA) : fill(ctx, cpu!, t, params)
 
     if (usesTime(formula)) {
       const animate = (timestamp: DOMHighResTimeStamp): void => {
         // the clock keeps running across formula/param edits
         if (startTime === null) startTime = timestamp
         t = (timestamp - startTime) / 1000 * FRAMES_PER_SECOND
-        fill(ctx, render, t, params)
+        frame(t)
         animationFrameRequest = window.requestAnimationFrame(animate)
       }
       animationFrameRequest = window.requestAnimationFrame(animate)
     } else {
-      fill(ctx, render, t, params)
+      frame(t)
     }
   } catch(e) {
     // propagate formula error up
@@ -100,6 +87,7 @@ onMounted(() => {
   image = ctx.createImageData(size, size)
   pixels = new Uint32Array(image.data.buffer)
   // ImageData is little-endian RGBA on all mainstream platforms
+  onRGBA = [r, g, b, al]
   onColor = ((al << 24) | (b << 16) | (g << 8) | r) >>> 0
 
   stopWatching = watchEffect(() => draw(ctx, size, formula.value, params.value))
