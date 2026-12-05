@@ -28,11 +28,11 @@ onUnmounted(() => {})
 
 <style scoped>
 section {
-  display: flex;
-  gap: 64px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 268px));
+  gap: clamp(16px, 5vw, 64px);
   justify-content: center;
-  padding-bottom: 64px;
+  padding: 0 16px 64px;
 }
 .box {
   position: relative;

@@ -16,7 +16,7 @@ const { connected, account, providerError, claimableBalance } = inject(ContractS
           Accrued <span class="amount">{{ claimableBalance }}Ξ </span>
           <span class="link" @click="claim()">(claim)</span>
         </span>
-        <span>Connected as {{ account }}</span>
+        <span class="account">Connected as {{ account }}</span>
       </div>
     </div>
   </div>
@@ -25,6 +25,9 @@ const { connected, account, providerError, claimableBalance } = inject(ContractS
 <style scoped>
 .with_space {
   padding-right: 1em;
+}
+.account {
+  overflow-wrap: anywhere;
 }
 .amount {
   font-weight: 500;

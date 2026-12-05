@@ -132,18 +132,19 @@ onUnmounted(() => {
     background-color: #efefef;
     border-radius: 6px;
     padding: 6px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 524px;
   }
-  .scaled .canvas {
-    width: 256px;
-    height: 256px;
+  .scaled {
+    max-width: 268px;
   }
 
   .canvas {
-    width: 512px;
-    height: 512px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
     background-color: #111;
     border-radius: 6px;
   }

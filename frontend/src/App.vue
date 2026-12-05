@@ -62,9 +62,11 @@ const handleSelect = (item: TokenMetadata): void => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    height: 50px;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    min-height: 50px;
     margin-bottom: 50px;
-    padding: 16px 0px;
+    padding: 16px;
     max-width: 1256px;
     margin-left: auto;
     margin-right: auto;
@@ -74,16 +76,34 @@ const handleSelect = (item: TokenMetadata): void => {
     justify-content: center;
     align-items: flex-start;
 
+    flex-wrap: wrap;
     gap: 64px;
+    padding: 0 16px;
     margin-bottom: 80px;
   }
+  .grid > .shadow {
+    flex: 0 1 524px;
+  }
   .editor {
+    flex: 1 1 320px;
     max-width: 400px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     /* align-self: flex-start;
     gap: 24px; */
-    flex-grow: 1;
+  }
+  @media (max-width: 640px) {
+    .navigation {
+      margin-bottom: 16px;
+    }
+    .grid {
+      gap: 32px;
+      margin-bottom: 48px;
+    }
+    .editor {
+      max-width: none;
+    }
   }
   .logo {
     background-color: transparent;
