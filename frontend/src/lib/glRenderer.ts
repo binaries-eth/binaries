@@ -194,11 +194,12 @@ class Parser {
 const PRELUDE = `#version 300 es
 precision highp float;
 precision highp int;
-uniform float t, u_p1, u_p2, u_p3, u_p4, u_p5, u_p6, u_p7, u_p8, u_p9, u_zero, u_size;
+uniform float t, u_p1, u_p2, u_p3, u_p4, u_p5, u_p6, u_p7, u_p8, u_p9, u_nan, u_inf, u_size;
 uniform vec4 u_on;
 out vec4 o;
-#define NAN (u_zero/u_zero)
-#define INF (1.0/u_zero)
+// NaN/Infinity come in as uniforms: compilers fold 0.0/0.0-style expressions
+#define NAN u_nan
+#define INF u_inf
 bool tru(float v){return v<0.0||v>0.0;}
 float ch(float v){return v>0.0?(v<255.0?floor(v):255.0):0.0;}
 int toI(float v){
@@ -269,7 +270,7 @@ let gl: WebGL2RenderingContext | null | undefined
 let glCanvas: HTMLCanvasElement
 let vertexShader: WebGLShader | null = null
 const programs = new Map<string, Program | null>()
-const UNIFORMS = ['t', 'u_p1', 'u_p2', 'u_p3', 'u_p4', 'u_p5', 'u_p6', 'u_p7', 'u_p8', 'u_p9', 'u_zero', 'u_size', 'u_on']
+const UNIFORMS = ['t', 'u_p1', 'u_p2', 'u_p3', 'u_p4', 'u_p5', 'u_p6', 'u_p7', 'u_p8', 'u_p9', 'u_nan', 'u_inf', 'u_size', 'u_on']
 
 const context = (): WebGL2RenderingContext | null => {
   if (gl !== undefined) return gl
@@ -341,7 +342,8 @@ export const compileGL = (formula: string, size: number): GLRenderer | null => {
     g.useProgram(prog.program)
     g.uniform1f(loc.t, t)
     for (let i = 0; i < 9; i++) g.uniform1f(loc[`u_p${i + 1}`], params[i] ?? NaN) // missing param = undefined -> NaN, like JS
-    g.uniform1f(loc.u_zero, 0)
+    g.uniform1f(loc.u_nan, NaN)
+    g.uniform1f(loc.u_inf, Infinity)
     g.uniform1f(loc.u_size, size)
     const al = a / 255 // premultiplied alpha
     g.uniform4f(loc.u_on, r / 255 * al, gr / 255 * al, bl / 255 * al, al)
