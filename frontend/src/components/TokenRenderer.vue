@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect, onMounted, onUnmounted } from 'vue'
 import { extendWithMath } from '../lib/inputSanitation'
-import { channel, compileCPU, CPURenderer } from '../lib/cpuRenderer'
+import { channel, compileCPU, compilePixel, CPURenderer } from '../lib/cpuRenderer'
+import type { GLRenderer } from '../lib/glRenderer'
 import { compileGL } from '../lib/glRenderer'
 
 const props = defineProps<{
@@ -49,6 +50,25 @@ const fill = (ctx: CanvasRenderingContext2D, render: CPURenderer, t: number, par
   ctx.putImageData(image!, 0, 0)
 }
 
+// The GPU computes in float32; formulas that depend on double precision (huge powers,
+// sin-hash noise, ...) render differently. Draw one GPU frame and spot-check a grid of
+// pixels against the CPU reference; on real disagreement (not just edge pixels) use the CPU.
+const gpuAgrees = (ctx: CanvasRenderingContext2D, gpu: GLRenderer, formula: string, t: number, params: number[]): boolean => {
+  gpu(ctx, t, params, onRGBA)
+  const d = ctx.getImageData(0, 0, size, size).data
+  const pixel = compilePixel(formula)
+  const p = params.slice(0, 9), half = size / 2, STEP = 8
+  let bad = 0, n = 0
+  for (let j = STEP >> 1; j < size; j += STEP) for (let i = STEP >> 1; i < size; i += STEP) {
+    const w = pixel(channel, onColor, t, i - half, j - half, ...p)
+    const o = (j * size + i) * 4
+    n++
+    if (Math.abs(d[o] - (w & 255)) > 1 || Math.abs(d[o + 1] - (w >> 8 & 255)) > 1 ||
+        Math.abs(d[o + 2] - (w >> 16 & 255)) > 1 || Math.abs(d[o + 3] - (w >>> 24)) > 1) bad++
+  }
+  return bad <= n * 0.005
+}
+
 // `t` as a standalone identifier, not the "t" in Math.sqrt / Math.atan etc.
 const usesTime = (formula: string) => /(^|[^A-Za-z0-9_.])t(?![A-Za-z0-9_])/.test(formula)
 
@@ -56,7 +76,8 @@ const draw = (ctx: CanvasRenderingContext2D, size: number, formula: string, para
   cancelAnimationFrame(animationFrameRequest)
 
   try {
-    const gpu = preferGPU ? compileGL(formula, size) : null
+    let gpu = preferGPU ? compileGL(formula, size) : null
+    if (gpu && !gpuAgrees(ctx, gpu, formula, t, params)) gpu = null
     const cpu = gpu ? null : compileCPU(formula, size)
     const frame = (t: number) => gpu ? gpu(ctx, t, params, onRGBA) : fill(ctx, cpu!, t, params)
 

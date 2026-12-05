@@ -47,7 +47,7 @@ const lit = (n: number): string => {
   return /[.e]/.test(s) ? s : s + '.0'
 }
 
-const TOKEN = /0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|>>>|===|!==|\*\*|<<|>>|<=|>=|==|!=|&&|\|\||[-+*\/%<>&|^!~?:(),]/y
+const TOKEN = /0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*|>>>|===|!==|\*\*|<<|>>|<=|>=|==|!=|&&|\|\||[-+*\/%<>&|^!~?:(),=]/y
 
 const tokenize = (s: string): string[] => {
   const out: string[] = []
@@ -86,7 +86,7 @@ class Parser {
   constructor(private tokens: string[]) {}
 
   parse(): Node {
-    const n = this.ternary()
+    const n = this.sequence()
     if (this.i < this.tokens.length) throw new Error(`unexpected '${this.tokens[this.i]}'`)
     return n
   }
@@ -99,13 +99,34 @@ class Parser {
     if (this.next() !== tok) throw new Error(`expected '${tok}'`)
   }
 
+  // a, b, c  -> evaluates left to right, value of the last
+  private sequence(): Node {
+    let n = this.assignment()
+    while (this.peek() === ',') {
+      this.next()
+      const r = this.assignment()
+      n = { code: `(${n.code},${r.code})`, kind: r.kind }
+    }
+    return n
+  }
+
+  // p1..p9 = expr  -> params double as per-pixel temporaries (plain JS on the CPU/API side)
+  private assignment(): Node {
+    const tok = this.peek()
+    if (tok && /^p[1-9]$/.test(tok) && this.tokens[this.i + 1] === '=') {
+      this.i += 2
+      return f(`(${tok}=${F(this.assignment())})`)
+    }
+    return this.ternary()
+  }
+
   private ternary(): Node {
     const c = this.binary(1)
     if (this.peek() !== '?') return c
     this.next()
-    const a = this.ternary()
+    const a = this.assignment()
     this.expect(':')
-    const e = this.ternary()
+    const e = this.assignment()
     return a.kind === 'b' && e.kind === 'b'
       ? b(`(${B(c)}?${a.code}:${e.code})`)
       : f(`(${B(c)}?${F(a)}:${F(e)})`)
@@ -135,7 +156,7 @@ class Parser {
   private primary(): Node {
     const tok = this.next()
     if (tok === '(') {
-      const n = this.ternary()
+      const n = this.sequence()
       this.expect(')')
       return n
     }
@@ -152,7 +173,7 @@ class Parser {
     const args: Node[] = []
     if (this.peek() !== ')') {
       for (;;) {
-        args.push(this.ternary())
+        args.push(this.assignment())
         if (this.peek() !== ',') break
         this.next()
       }
@@ -173,7 +194,7 @@ class Parser {
 const PRELUDE = `#version 300 es
 precision highp float;
 precision highp int;
-uniform float t, p1, p2, p3, p4, p5, p6, p7, p8, p9, u_zero, u_size;
+uniform float t, u_p1, u_p2, u_p3, u_p4, u_p5, u_p6, u_p7, u_p8, u_p9, u_zero, u_size;
 uniform vec4 u_on;
 out vec4 o;
 #define NAN (u_zero/u_zero)
@@ -232,6 +253,7 @@ export const toGLSL = (formula: string): string => {
     ? `o=vec4(${chan(nodes[0])},${chan(nodes[1])},${chan(nodes[2])},255.0)/255.0;`
     : `o=${B(nodes[0])}?u_on:vec4(0.0);`
   return `${PRELUDE}void main(){
+float p1=u_p1,p2=u_p2,p3=u_p3,p4=u_p4,p5=u_p5,p6=u_p6,p7=u_p7,p8=u_p8,p9=u_p9;
 float h=u_size*0.5;
 float x=floor(gl_FragCoord.x)-h;
 float y=(u_size-1.0-floor(gl_FragCoord.y))-h;
@@ -247,7 +269,7 @@ let gl: WebGL2RenderingContext | null | undefined
 let glCanvas: HTMLCanvasElement
 let vertexShader: WebGLShader | null = null
 const programs = new Map<string, Program | null>()
-const UNIFORMS = ['t', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'u_zero', 'u_size', 'u_on']
+const UNIFORMS = ['t', 'u_p1', 'u_p2', 'u_p3', 'u_p4', 'u_p5', 'u_p6', 'u_p7', 'u_p8', 'u_p9', 'u_zero', 'u_size', 'u_on']
 
 const context = (): WebGL2RenderingContext | null => {
   if (gl !== undefined) return gl
@@ -318,7 +340,7 @@ export const compileGL = (formula: string, size: number): GLRenderer | null => {
     g.viewport(0, 0, size, size)
     g.useProgram(prog.program)
     g.uniform1f(loc.t, t)
-    for (let i = 0; i < 9; i++) g.uniform1f(loc[`p${i + 1}`], params[i] ?? NaN) // missing param = undefined -> NaN, like JS
+    for (let i = 0; i < 9; i++) g.uniform1f(loc[`u_p${i + 1}`], params[i] ?? NaN) // missing param = undefined -> NaN, like JS
     g.uniform1f(loc.u_zero, 0)
     g.uniform1f(loc.u_size, size)
     const al = a / 255 // premultiplied alpha
